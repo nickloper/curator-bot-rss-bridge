@@ -26,41 +26,44 @@ class SideHustleSchoolBridge extends BridgeAbstract
     {
         $limit = $this->getInput('limit') ?? 10;
 
-        // Fetch the Acast RSS feed
-        $feedUrl = 'https://feeds.acast.com/public/shows/side-hustle-school';
-        $xml = getContents($feedUrl);
-        $rss = simplexml_load_string($xml);
+        // Scrape episodes directly from the podcasts page
+        $html = getSimpleHTMLDOM(self::URI . '/podcasts/');
 
-        // Parse episodes from RSS feed
+        // Find episode links (format: /episode/NUMBER/)
+        $links = $html->find('a[href*="/episode/"]');
+
         $episodes = [];
-        foreach ($rss->channel->item as $item) {
-            $title = (string)$item->title;
-            $pubDate = (string)$item->pubDate;
+        foreach ($links as $link) {
+            $href = $link->href;
 
-            // Extract episode number from title (format: "Ep. 3433 - Title")
-            if (preg_match('/Ep\.\s*(\d+)/', $title, $matches)) {
+            // Extract episode number from URL
+            if (preg_match('#/episode/(\d+)/?#', $href, $matches)) {
                 $episodeNumber = $matches[1];
 
-                $episodes[] = [
-                    'number' => $episodeNumber,
-                    'title' => $title,
-                    'pubDate' => strtotime($pubDate)
-                ];
+                // Avoid duplicates
+                if (!isset($episodes[$episodeNumber])) {
+                    $episodes[$episodeNumber] = [
+                        'number' => $episodeNumber,
+                        'url' => self::URI . '/episode/' . $episodeNumber . '/'
+                    ];
+                }
+
+                // Stop once we have enough episodes
+                if (count($episodes) >= $limit * 2) {
+                    break;
+                }
             }
         }
 
-        // Sort by date (newest first) and limit
-        usort($episodes, function($a, $b) {
-            return $b['pubDate'] - $a['pubDate'];
-        });
+        // Sort by episode number (newest first) and limit
+        krsort($episodes);
         $episodes = array_slice($episodes, 0, $limit);
 
         // Fetch detailed content from each episode page
         foreach ($episodes as $episode) {
             $item = [];
-            $episodeUrl = self::URI . '/episode/' . $episode['number'] . '/';
+            $episodeUrl = $episode['url'];
             $item['uri'] = $episodeUrl;
-            $item['timestamp'] = $episode['pubDate'];
 
             try {
                 $html = getSimpleHTMLDOM($episodeUrl);
@@ -71,7 +74,16 @@ class SideHustleSchoolBridge extends BridgeAbstract
                     $item['title'] = $titleMeta->content;
                 } else {
                     $h1 = $html->find('h1', 0);
-                    $item['title'] = $h1 ? trim($h1->plaintext) : $episode['title'];
+                    $item['title'] = $h1 ? trim($h1->plaintext) : 'Episode ' . $episode['number'];
+                }
+
+                // Extract publication date from meta tags
+                $dateMeta = $html->find('meta[property="article:published_time"]', 0);
+                if ($dateMeta) {
+                    $item['timestamp'] = strtotime($dateMeta->content);
+                } else {
+                    // Use current time as fallback
+                    $item['timestamp'] = time();
                 }
 
                 // Extract detailed content from the page
