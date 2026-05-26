@@ -16,7 +16,7 @@ class SideHustleSchoolBridge extends BridgeAbstract
             'limit' => [
                 'name' => 'Limit',
                 'type' => 'number',
-                'defaultValue' => 10,
+                'defaultValue' => 5,
                 'required' => false
             ]
         ]
@@ -24,7 +24,7 @@ class SideHustleSchoolBridge extends BridgeAbstract
 
     public function collectData()
     {
-        $limit = $this->getInput('limit') ?? 10;
+        $limit = $this->getInput('limit') ?? 5;
 
         // Scrape episodes directly from the podcasts page
         $html = getSimpleHTMLDOM(self::URI . '/podcasts/');
@@ -117,95 +117,40 @@ class SideHustleSchoolBridge extends BridgeAbstract
      */
     private function extractEpisodeContent($html)
     {
-        $contentParts = [];
+        // Use meta description for speed - it contains good episode summaries
+        $descMeta = $html->find('meta[property="og:description"]', 0);
+        if ($descMeta) {
+            return $descMeta->content;
+        }
 
-        // Find the article tag which contains episode content
+        $descMetaTag = $html->find('meta[name="description"]', 0);
+        if ($descMetaTag) {
+            return $descMetaTag->content;
+        }
+
+        // Fallback: try to get first few paragraphs from article
         $article = $html->find('article', 0);
-
         if ($article) {
-            // Get all paragraphs from article
             $paragraphs = $article->find('p');
-
-            // Skip patterns that indicate navigation, CTAs, or boilerplate
-            $skipPatterns = [
-                '/subscribe now/i',
-                '/download/i',
-                '/episode \d+/i',
-                '/ep \d+/i',
-                '/get a free/i',
-                '/five-part email/i',
-                '/tutorial/i'
-            ];
+            $contentParts = [];
+            $count = 0;
 
             foreach ($paragraphs as $p) {
                 $text = trim($p->plaintext);
 
-                // Skip short paragraphs and navigation elements
-                if (strlen($text) < 50) {
-                    continue;
-                }
-
-                // Skip paragraphs matching CTA/navigation patterns
-                $skip = false;
-                foreach ($skipPatterns as $pattern) {
-                    if (preg_match($pattern, $text)) {
-                        $skip = true;
-                        break;
-                    }
-                }
-
-                if (!$skip) {
+                // Get first 3 substantial paragraphs
+                if (strlen($text) > 50 && $count < 3) {
                     $contentParts[] = $text;
+                    $count++;
                 }
+
+                if ($count >= 3) break;
             }
 
-            // Get any list items (key points, takeaways)
-            $listItems = $article->find('li');
-            if (count($listItems) > 0) {
-                $keyPoints = [];
-                foreach ($listItems as $li) {
-                    $text = trim($li->plaintext);
-                    if (!empty($text) && strlen($text) > 15) {
-                        $keyPoints[] = "• " . $text;
-                    }
-                }
-                if (!empty($keyPoints)) {
-                    $contentParts[] = "\n<strong>Key Points:</strong>\n" . implode("\n", $keyPoints);
-                }
-            }
-
-            // Get section headings (h2, h3)
-            $headings = $article->find('h2, h3');
-            foreach ($headings as $heading) {
-                $text = trim($heading->plaintext);
-                if (!empty($text) && strlen($text) < 100) {
-                    // Insert headings between paragraphs where they appear
-                    $contentParts[] = "<strong>" . $text . "</strong>";
-                }
-            }
+            return implode("\n\n", $contentParts);
         }
 
-        // If no content found in article, try meta description as fallback
-        if (empty($contentParts)) {
-            $descMeta = $html->find('meta[property="og:description"]', 0);
-            if ($descMeta) {
-                $contentParts[] = $descMeta->content;
-            } else {
-                $descMetaTag = $html->find('meta[name="description"]', 0);
-                if ($descMetaTag) {
-                    $contentParts[] = $descMetaTag->content;
-                }
-            }
-        }
-
-        // Combine all content parts
-        $content = implode("\n\n", $contentParts);
-
-        // Clean up excessive whitespace
-        $content = preg_replace('/\n{3,}/', "\n\n", $content);
-        $content = trim($content);
-
-        return $content;
+        return 'No description available.';
     }
 
     public function getURI()
