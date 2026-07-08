@@ -31,8 +31,9 @@ class DemandCurveBridge extends BridgeAbstract
             }
         }
 
-        // Limit to first 25 URLs to fetch (faster, reduces timeout risk)
-        $postUrls = array_slice($postUrls, 0, 25);
+        // Only the last 7 days of content is needed (weekly newsletter),
+        // so fetching the 2 most recent articles is enough
+        $postUrls = array_slice($postUrls, 0, 2);
 
         $articles = [];
         $position = count($postUrls);
