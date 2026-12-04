@@ -7,3 +7,10 @@ services:
     envVars:
       - key: WHITELIST
         value: "*"
+      # Reddit's unauthenticated JSON API stopped serving datacenter IPs, so
+      # RedditBridge needs OAuth2 credentials from a Reddit "script" app.
+      # Values are set in the Render dashboard, never committed.
+      - key: RSSBRIDGE_RedditBridge_app_id
+        sync: false
+      - key: RSSBRIDGE_RedditBridge_app_secret
+        sync: false
